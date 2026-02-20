@@ -105,47 +105,42 @@ def save_to_sqlite(host, cpu, mem, arp, pols, objs, sessions):
 
 def main():
     parser = argparse.ArgumentParser(description="FortiGate Capacity Planning Collector")
-    parser.add_argument("-i", "--ip", dest="host", required=True)
-    # Token removido do argparse por segurança
+    parser.add_argument("-i", "--ip", dest="hosts", nargs='+', required=True, help="List of FortiGate IPs")
     parser.add_argument("--vdom", default="root")
     parser.add_argument("--no-verify", dest="verify", action="store_false", default=True)
     parser.add_argument("--arp", dest="show_arp", action="store_true", help="Apenas visual no terminal")
     args = parser.parse_args()
 
-    # Busca o token nas variáveis de ambiente (.env)
     api_key = os.getenv("FORTI_TOKEN")
-
     if not api_key:
         print("[-] Erro: Variável FORTI_TOKEN não encontrada no arquivo .env")
         return
 
-    api = FortiGateAPI(host=args.host, api_key=api_key, vdom=args.vdom, verify_ssl=args.verify)
+    for host in args.hosts:
+        api = FortiGateAPI(host=host, api_key=api_key, vdom=args.vdom, verify_ssl=args.verify)
+        res = api.get_resources()
+        if "error" in res:
+            print(f"Erro na coleta de recursos ({host}): {res['error']}")
+            continue
 
-    # Coleta
-    res = api.get_resources()
-    if "error" in res:
-        print(f"Erro na coleta de recursos: {res['error']}")
-        return
+        results = res.get("results", {})
+        cpu_list = results.get("cpu", [])
+        mem_list = results.get("mem", [])
 
-    results = res.get("results", {})
-    cpu_list = results.get("cpu", [])
-    mem_list = results.get("mem", [])
+        cpu = cpu_list[0].get("current", 0) if cpu_list else 0
+        mem = mem_list[0].get("current", 0) if mem_list else 0
 
-    cpu = cpu_list[0].get("current", 0) if cpu_list else 0
-    mem = mem_list[0].get("current", 0) if mem_list else 0
-    
-    sessions = api.get_session_count()
-    arp = api.get_arp_count()
-    pols = api.get_policy_count()
-    objs = api.get_address_count()
+        sessions = api.get_session_count()
+        arp = api.get_arp_count()
+        pols = api.get_policy_count()
+        objs = api.get_address_count()
 
-    print(f"\n--- Status Coletado: {args.host} ---")
-    print(f"CPU: {cpu}% | RAM: {mem}% | Sessões Ativas: {sessions}")
-    print(f"Policies: {pols} | Objects: {objs} | ARP Count: {arp}")
+        print(f"\n--- Status Coletado: {host} ---")
+        print(f"CPU: {cpu}% | RAM: {mem}% | Sessões Ativas: {sessions}")
+        print(f"Policies: {pols} | Objects: {objs} | ARP Count: {arp}")
 
-    # Persistência
-    save_to_sqlite(args.host, cpu, mem, arp, pols, objs, sessions)
-    print(f"[*] Dados persistidos em fortigate_metrics.db")
+        save_to_sqlite(host, cpu, mem, arp, pols, objs, sessions)
+        print(f"[*] Dados persistidos em fortigate_metrics.db")
 
 if __name__ == "__main__":
     main()
